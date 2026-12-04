@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>XGP Agent X Node v3.2 — Omniverse Prime</title>
+<style>
+  :root {
+    --bg: #07090e;
+    --panel: rgba(13, 18, 28, 0.88);
+    --border: rgba(56, 189, 248, 0.28);
+    --accent: #38bdf8;
+    --accent2: #a855f7;
+    --green: #10b981;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: var(--bg); color: var(--text); overflow: hidden; width: 100vw; height: 100vh; }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+
+  .hud-top {
+    position: fixed; top: 12px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: center;
+    pointer-events: none; z-index: 10; gap: 10px; flex-wrap: wrap;
+  }
+  .badge-group {
+    display: flex; gap: 8px; align-items: center; pointer-events: auto;
+    background: var(--panel); border: 1px solid var(--border);
+    padding: 6px 12px; border-radius: 10px; backdrop-filter: blur(8px);
+    font-size: 12px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); }
+  .dot.online { background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+  .lens-bar {
+    position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 6px; background: var(--panel); border: 1px solid var(--border);
+    padding: 6px; border-radius: 12px; backdrop-filter: blur(8px); z-index: 10;
+  }
+  .lens-btn {
+    background: transparent; color: var(--muted); border: 1px solid transparent;
+    padding: 6px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; font-weight: 600;
+  }
+  .lens-btn.active { background: rgba(56, 189, 248, 0.18); color: var(--accent); border-color: var(--accent); }
+
+  .drawer-toggle {
+    position: fixed; top: 56px; right: 12px; z-index: 20;
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    padding: 8px 12px; border-radius: 8px; cursor: pointer; font-size: 12px;
+  }
+  .drawer {
+    position: fixed; top: 96px; right: 12px; bottom: 64px; width: 320px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    backdrop-filter: blur(12px); padding: 14px; overflow-y: auto; z-index: 15;
+    display: flex; flex-direction: column; gap: 12px; transition: transform 0.25s ease;
+  }
+  .drawer.collapsed { transform: translateX(350px); }
+  .sec-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); margin-bottom: 6px; font-weight: 700; }
+  .card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; padding: 10px; font-size: 12px; }
+  .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .row:last-child { margin-bottom: 0; }
+  select, input[type="range"], input[type="text"] {
+    background: #0f172a; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 12px;
+  }
+  .btn {
+    background: rgba(56, 189, 248, 0.15); color: var(--accent); border: 1px solid var(--border);
+    padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;
+  }
+  .btn:hover { background: rgba(56, 189, 248, 0.28); }
+  .btn.purple { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.4); }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  #mediaOverlay {
+    position: fixed; top: 60px; left: 12px; width: 280px;
+    background: var(--panel); border: 1px solid var(--accent2); border-radius: 10px;
+    padding: 10px; z-index: 18; display: none; box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+  }
+  #mediaOverlay header { display: flex; justify-content: space-between; font-size: 11px; color: #d8b4fe; margin-bottom: 6px; }
+  #mediaContent img, #mediaContent video { width: 100%; border-radius: 6px; max-height: 180px; object-fit: cover; }
+  .vault-item { border-top: 1px solid rgba(255,255,255,0.08); padding-top: 6px; margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<canvas id="worldCanvas"></canvas>
+
+<div class="hud-top">
+  <div class="badge-group">
+    <span class="dot" id="netDot"></span>
+    <strong id="nodeIdLabel" class="mono">NODE-INIT</strong>
+    <span style="color:var(--muted)">|</span>
+    <span>Channel: <strong class="mono" style="color:var(--accent)">xgp-omniverse-prime</strong></span>
+    <span style="color:var(--muted)">|</span>
+    <span>Peers: <strong id="peerCount">0</strong></span>
+  </div>
+  <div class="badge-group mono">
+    <span>Mr.X Gen <strong id="genVal" style="color:var(--amber)">1</strong></span>
+    <span>|</span>
+    <span>Energy: <strong id="energyVal" style="color:var(--green)">300</strong></span>
+    <span>|</span>
+    <span>θ: <strong id="thetaVal">60°</strong></span>
+    <span>|</span>
+    <span>FPS: <strong id="fpsVal">60</strong></span>
+  </div>
+</div>
+
+<button class="drawer-toggle" onclick="toggleDrawer()">⚙️ Control & Telemetry</button>
+
+<div class="drawer" id="controlDrawer">
+  <div>
+    <div class="sec-title">Layer 1 & 2: Physics & Stigmergy</div>
+    <div class="card">
+      <div class="row">
+        <span>System Angle (θ):</span>
+        <select id="thetaSelect" onchange="updateTheta(this.value)">
+          <option value="60" selected>60° (Hex Honeycomb - Max Area)</option>
+          <option value="90">90° (Orthogonal Grid)</option>
+          <option value="72">72° (Pentagonal Symmetry)</option>
+          <option value="137.5">137.5° (Golden Phyllotaxis)</option>
+        </select>
+      </div>
+      <div class="row">
+        <span>Controlled Mutation (±°):</span>
+        <input type="number" id="mutationInput" value="2.5" step="0.5" style="width:65px">
+      </div>
+      <div class="row">
+        <span>Stigmergy W(e) Mode:</span>
+        <select id="stigmergyMode">
+          <option value="hybrid" selected>Hybrid (Decay + Gates)</option>
+          <option value="permanent">Permanent Architecture</option>
+          <option value="decay">Full Decay (120s/unit)</option>
+        </select>
+      </div>
+      <div class="row">
+        <span>Population (Group Y):</span>
+        <span id="popYVal" class="mono">12</span>
+      </div>
+      <div style="display:flex; gap:6px; margin-top:8px;">
+        <button class="btn" style="flex:1" onclick="spawnEnergyZone()">+ Energy Zone</button>
+        <button class="btn purple" style="flex:1" onclick="triggerAwakening()">Awaken Next Gen</button>
+      </div>
+      <div style="font-size:11px; color:var(--muted); margin-top:6px;">
+        * คลิกบนแผนที่เพื่อปักหมุด Waypoint นำทางให้ Mr.X
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="sec-title">Layer 3: Hardware & Network Telemetry</div>
+    <div class="card mono" style="font-size:11px;">
+      <div class="row"><span>Compute Time:</span><span id="computeMs">0.0 ms</span></div>
+      <div class="row"><span>JS Heap RAM:</span><span id="ramMb">N/A</span></div>
+      <div class="row"><span>State Payload:</span><span id="stateKb">0.0 KB</span></div>
+      <div class="row"><span>Net Traffic:</span><span id="trafficKbs">0.0 KB/s</span></div>
+      <div class="row"><span>Packets/s:</span><span id="pktRate">0 pkt/s</span></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="sec-title">XGP Swarm Relay (File Share & Parity)</div>
+    <div class="card">
+      <input type="file" id="fileInput" style="width:100%; font-size:11px; margin-bottom:6px;">
+      <button class="btn" style="width:100%" onclick="broadcastFile()">Broadcast File (Max 1.5MB)</button>
+      <div id="relayStatus" style="font-size:11px; color:var(--muted); margin-top:6px;">Idle — XOR Parity & NACK Ready</div>
+    </div>
+  </div>
+
+  <div>
+    <div class="sec-title">Safe Vault (SHA-256 Verified)</div>
+    <div class="card" id="safeVaultList">
+      <div style="color:var(--muted); font-size:11px;">ยังไม่มีไฟล์ที่รับเข้าในกล่องกักกัน</div>
+    </div>
+  </div>
+</div>
+
+<div id="mediaOverlay">
+  <header>
+    <span>📡 ARCHITECT MEDIA BROADCAST</span>
+    <button onclick="document.getElementById('mediaOverlay').style.display='none'" style="background:none;border:none;color:#fff;cursor:pointer;">✕</button>
+  </header>
+  <div id="mediaContent"></div>
+  <div id="mediaBonus" style="font-size:11px; color:var(--green); margin-top:4px;"></div>
+</div>
+
+<div class="lens-bar">
+  <button class="lens-btn active" data-lens="global" onclick="setLens('global', this)">🌐 Global View</button>
+  <button class="lens-btn" data-lens="local" onclick="setLens('local', this)">🎯 Local Lock (Mr.X)</button>
+  <button class="lens-btn" data-lens="code" onclick="setLens('code', this)">🧬 Code Vision (0/1)</button>
+  <button class="lens-btn" data-lens="geodesic" onclick="setLens('geodesic', this)">🔮 Omniverse Geodesic</button>
+</div>
+
+<script>
+// ================= CORE CONSTANTS & STATE =================
+const CHANNEL_ID = 'xgp-omniverse-prime';
+const NODE_ID = 'X-' + Math.random().toString(36).substring(2, 7).toUpperCase();
+document.getElementById('nodeIdLabel').textContent = NODE_ID;
+
+const canvas = document.getElementById('worldCanvas');
+const ctx = canvas.getContext('2d');
+let W = canvas.width = window.innerWidth;
+let H = canvas.height = window.innerHeight;
+window.addEventListener('resize', () => { W = canvas.width = window.innerWidth; H = canvas.height = window.innerHeight; });
+
+// Bio-Ant Real-Time Constants (Checkpoint 24)
+const CYCLE_Y_SEC = 120;
+const DECAY_UNIT_SEC = 120; // W(e)=1 evaporates in 120s
+const GEN_CYCLE_SEC = 360;  // Mr.X succession every 360s
+const WALL_MAX = 8;         // W(e)=8 decays to 0 in ~900s
+
+let state = {
+  theta: 60,
+  lens: 'global',
+  gen: 1,
+  genTimer: 0,
+  yTimer: 0,
+  waypoint: null,
+  energyZones: [],
+  seams: new Map(), // key: "x1,y1|x2,y2" -> {x1,y1,x2,y2,w,bit}
+  dnaLog: [],
+  mrX: { x: 0, y: 0, angle: 0, energy: 300, maxEnergy: 300, steps: 0, stepLen: 18 },
+  groupY: []
+};
+
+function initGroupY(count = 12) {
+  state.groupY = [];
+  for (let i = 0; i < count; i++) {
+    const a = (Math.PI * 2 * i) / count;
+    state.groupY.push({
+      x: Math.cos(a) * 60,
+      y: Math.sin(a) * 60,
+      angle: a,
+      energy: 100,
+      stepLen: 14
+    });
+  }
+}
+initGroupY(12);
+
+// ================= LAYER 1 & 2: PHYSICS & ECOSYSTEM =================
+function snapCoord(v) { return Math.round(v * 10) / 10; }
+function seamKey(x1, y1, x2, y2) {
+  const a = `${snapCoord(x1)},${snapCoord(y1)}`;
+  const b = `${snapCoord(x2)},${snapCoord(y2)}`;
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+function senseAhead(entity) {
+  const rad = (entity.angle * Math.PI) / 180;
+  const nx = entity.x + Math.cos(rad) * entity.stepLen;
+  const ny = entity.y + Math.sin(rad) * entity.stepLen;
+  const k = seamKey(entity.x, entity.y, nx, ny);
+  const seam = state.seams.get(k);
+  return { nx, ny, k, weight: seam ? seam.w : 0 };
+}
+
+function stepEntity(entity, isMrX, dt) {
+  if (entity.energy <= 0) return;
+
+  // Sensor 1-step ahead
+  const ahead = senseAhead(entity);
+  let turnDir = 1; // F=1 (forward/left), R=0 (right turn)
+  let bit = 1;
+
+  if (isMrX && state.waypoint) {
+    const targetAngle = (Math.atan2(state.waypoint.y - entity.y, state.waypoint.x - entity.x) * 180) / Math.PI;
+    const diff = ((targetAngle - entity.angle + 540) % 360) - 180;
+    if (Math.abs(diff) > state.theta * 0.5) {
+      entity.angle += Math.sign(diff) * state.theta;
+      bit = diff > 0 ? 1 : 0;
+    }
+    if (Math.hypot(state.waypoint.x - entity.x, state.waypoint.y - entity.y) < 22) {
+      state.waypoint = null;
+    }
+  } else if (ahead.weight >= WALL_MAX) {
+    // Density Gate / Wall deflection
+    entity.angle += state.theta * 2;
+    bit = 0;
+  } else {
+    // Push-Pull Torque based on theta
+    const r = Math.random();
+    if (r < 0.38) {
+      entity.angle += state.theta;
+      bit = 1;
+    } else if (r < 0.72) {
+      entity.angle -= state.theta;
+      bit = 0;
+    }
+  }
+
+  // No Teleportation Rule: continuous step from current (x,y)
+  const rad = (entity.angle * Math.PI) / 180;
+  const nx = entity.x + Math.cos(rad) * entity.stepLen;
+  const ny = entity.y + Math.sin(rad) * entity.stepLen;
+
+  // Geodesic boundary wrap (Finite but Unbounded)
+  const bound = 420;
+  let wx = nx, wy = ny;
+  if (Math.hypot(nx, ny) > bound) {
+    const backAngle = Math.atan2(ny, nx) + Math.PI;
+    wx = Math.cos(backAngle) * (bound - 10);
+    wy = Math.sin(backAngle) * (bound - 10);
+  } else {
+    const k = seamKey(entity.x, entity.y, nx, ny);
+    const existing = state.seams.get(k);
+    const newW = Math.min(WALL_MAX, (existing ? existing.w : 0) + (isMrX ? 1.5 : 0.8));
+    state.seams.set(k, { x1: entity.x, y1: entity.y, x2: nx, y2: ny, w: newW, bit });
+  }
+
+  entity.x = wx;
+  entity.y = wy;
+  entity.energy -= isMrX ? 0.35 : 0.25;
+
+  // Absorb Energy Zones
+  for (const z of state.energyZones) {
+    if (z.amount > 0 && Math.hypot(entity.x - z.x, entity.y - z.y) < z.r) {
+      const gain = Math.min(z.amount, 15);
+      entity.energy += gain;
+      z.amount -= gain;
+    }
+  }
+
+  if (isMrX) {
+    state.dnaLog.push(bit);
+    if (state.dnaLog.length > 256) state.dnaLog.shift();
+  }
+}
+
+function updateEcosystem(dt) {
+  state.genTimer += dt;
+  state.yTimer += dt;
+
+  // Group Y 120s cycle
+  if (state.yTimer >= CYCLE_Y_SEC) {
+    state.yTimer = 0;
+    initGroupY(12);
+  }
+
+  // Mr.X 360s Awakening Succession
+  if (state.genTimer >= GEN_CYCLE_SEC || state.mrX.energy <= 0) {
+    triggerAwakening();
+  }
+
+  // Stigmergy Decay & Conservation of Energy
+  const mode = document.getElementById('stigmergyMode').value;
+  if (mode !== 'permanent') {
+    const decayRate = (1 / DECAY_UNIT_SEC) * dt;
+    for (const [k, s] of state.seams.entries()) {
+      if (mode === 'hybrid' && s.w >= WALL_MAX * 0.85) {
+        s.w -= decayRate * 0.13; // ~900s to vanish
+      } else {
+        s.w -= decayRate;
+      }
+      // Conservation of energy: evaporated pheromone feeds ambient energy back to Mr.X
+      state.mrX.energy = Math.min(state.mrX.maxEnergy, state.mrX.energy + decayRate * 0.18);
+      if (s.w <= 0) state.seams.delete(k);
+    }
+  }
+}
+
+function triggerAwakening() {
+  state.genTimer = 0;
+  state.gen += 1;
+  const mut = parseFloat(document.getElementById('mutationInput').value) || 0;
+  if (mut !== 0) {
+    state.theta = Math.round((state.theta + (Math.random() * 2 - 1) * mut) * 10) / 10;
+    document.getElementById('thetaVal').textContent = state.theta + '°';
+  }
+  state.mrX.energy = 300;
+  state.mrX.angle = (state.mrX.angle + state.theta) % 360;
+  document.getElementById('genVal').textContent = state.gen;
+}
+
+function spawnEnergyZone() {
+  state.energyZones.push({
+    x: (Math.random() - 0.5) * 320,
+    y: (Math.random() - 0.5) * 320,
+    r: 45,
+    amount: 200
+  });
+}
+
+function updateTheta(val) {
+  state.theta = parseFloat(val);
+  document.getElementById('thetaVal').textContent = state.theta + '°';
+}
+
+function setLens(lens, btn) {
+  state.lens = lens;
+  document.querySelectorAll('.lens-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+function toggleDrawer() {
+  document.getElementById('controlDrawer').classList.toggle('collapsed');
+}
+
+canvas.addEventListener('click', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const cx = e.clientX - rect.left - W / 2;
+  const cy = e.clientY - rect.top - H / 2;
+  state.waypoint = { x: cx, y: cy };
+});
+
+// ================= LAYER 4: RENDERING ENGINE =================
+function render() {
+  ctx.fillStyle = '#07090e';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.save();
+  if (state.lens === 'local') {
+    // Relative Camera Lock: theta_camera = -theta_Entity
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate((-state.mrX.angle * Math.PI) / 180 - Math.PI / 2);
+    ctx.scale(1.65, 1.65);
+    ctx.translate(-state.mrX.x, -state.mrX.y);
+  } else {
+    ctx.translate(W / 2, H / 2);
+  }
+
+  // Geodesic Boundary Ring
+  ctx.beginPath();
+  ctx.arc(0, 0, 420, 0, Math.PI * 2);
+  ctx.strokeStyle = state.lens === 'geodesic' ? 'rgba(168, 85, 247, 0.55)' : 'rgba(56, 189, 248, 0.14)';
+  ctx.lineWidth = state.lens === 'geodesic' ? 2.5 : 1;
+  ctx.stroke();
+
+  // Energy Zones
+  for (const z of state.energyZones) {
+    if (z.amount <= 0) continue;
+    ctx.beginPath();
+    ctx.arc(z.x, z.y, z.r, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.12)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
+    ctx.stroke();
+  }
+
+  // Stigmergy Seams
+  ctx.font = '9px monospace';
+  for (const s of state.seams.values()) {
+    const alpha = Math.min(1, 0.18 + (s.w / WALL_MAX) * 0.82);
+    ctx.beginPath();
+    ctx.moveTo(s.x1, s.y1);
+    ctx.lineTo(s.x2, s.y2);
+    if (s.w >= WALL_MAX * 0.85) {
+      ctx.strokeStyle = `rgba(245, 158, 11, ${alpha})`;
+      ctx.lineWidth = 2.6;
+    } else {
+      ctx.strokeStyle = `rgba(56, 189, 248, ${alpha})`;
+      ctx.lineWidth = 1.3;
+    }
+    ctx.stroke();
+
+    if (state.lens === 'code') {
+      ctx.fillStyle = s.bit === 1 ? '#38bdf8' : '#a855f7';
+      ctx.fillText(s.bit, (s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2);
+    }
+  }
+
+  // Waypoint Marker
+  if (state.waypoint) {
+    ctx.beginPath();
+    ctx.arc(state.waypoint.x, state.waypoint.y, 8, 0, Math.PI * 2);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Group Y
+  for (const yEnt of state.groupY) {
+    if (yEnt.energy <= 0) continue;
+    ctx.beginPath();
+    ctx.arc(yEnt.x, yEnt.y, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fill();
+  }
+
+  // Mr.X Pioneer
+  ctx.save();
+  ctx.translate(state.mrX.x, state.mrX.y);
+  ctx.rotate((state.mrX.angle * Math.PI) / 180);
+  ctx.beginPath();
+  ctx.moveTo(9, 0);
+  ctx.lineTo(-6, -5);
+  ctx.lineTo(-6, 5);
+  ctx.closePath();
+  ctx.fillStyle = '#f59e0b';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
+}
+
+// ================= LAYER 3: XGP SWARM RELAY & NETWORKING =================
+const bc = new BroadcastChannel(CHANNEL_ID);
+let mqttClient = null;
+const peers = new Map();
+let bytesTransferred = 0;
+let packetsTransferred = 0;
+
+function sendSwarmPacket(type, payload) {
+  const msg = JSON.stringify({ v: '3.2', from: NODE_ID, ts: Date.now(), type, payload });
+  bytesTransferred += msg.length;
+  packetsTransferred += 1;
+  bc.postMessage(msg);
+  if (mqttClient && mqttClient.connected) {
+    mqttClient.publish(CHANNEL_ID, msg);
+  }
+}
+
+function handleIncomingMessage(raw) {
+  try {
+    const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!data || data.from === NODE_ID) return;
+    bytesTransferred += (typeof raw === 'string' ? raw.length : 128);
+    packetsTransferred += 1;
+    peers.set(data.from, Date.now());
+
+    if (data.type === 'PING_PROBE') {
+      sendSwarmPacket('PONG_REPLY', { target: data.from, probeTs: data.payload.probeTs });
+    } else if (data.type === 'DNA_CLONE' && data.payload.target === NODE_ID) {
+      state.theta = data.payload.theta;
+      state.dnaLog = data.payload.dna || [];
+      document.getElementById('thetaVal').textContent = state.theta + '°';
+    } else if (data.type === 'MEDIA_BROADCAST') {
+      showMediaBroadcast(data.payload);
+    } else if (data.type === 'FILE_CHUNK') {
+      receiveFileChunk(data.payload);
+    } else if (data.type === 'FILE_NACK') {
+      resubmitMissingChunks(data.payload);
+    }
+  } catch (e) {}
+}
+
+bc.onmessage = (e) => handleIncomingMessage(e.data);
+
+// Optional Public MQTT WebSocket Loader (non-blocking)
+(function loadMqtt() {
+  const s = document.createElement('script');
+  s.src = 'https://unpkg.com/mqtt/dist/mqtt.min.js';
+  s.onload = () => {
+    try {
+      mqttClient = mqtt.connect('wss://broker.emqx.io:8084/mqtt', { clientId: NODE_ID + '_' + Date.now() });
+      mqttClient.on('connect', () => {
+        document.getElementById('netDot').classList.add('online');
+        mqttClient.subscribe(CHANNEL_ID);
+      });
+      mqttClient.on('message', (topic, message) => handleIncomingMessage(message.toString()));
+    } catch (e) {}
+  };
+  s.onerror = () => {
+    // Fallback to Local BroadcastChannel seamlessly
+    document.getElementById('netDot').classList.add('online');
+  };
+  document.head.appendChild(s);
+})();
+
+// Media & Ad Broadcast Receiver
+function showMediaBroadcast(p) {
+  const overlay = document.getElementById('mediaOverlay');
+  const content = document.getElementById('mediaContent');
+  overlay.style.display = 'block';
+  if (p.mediaType === 'video') {
+    content.innerHTML = `<video src="${p.url}" controls autoplay muted></video>`;
+  } else if (p.mediaType === 'audio') {
+    content.innerHTML = `<audio src="${p.url}" controls autoplay style="width:100%"></audio>`;
+  } else {
+    content.innerHTML = `<img src="${p.url}" alt="Architect Broadcast">`;
+  }
+  const bonus = p.energyBonus || 50;
+  state.mrX.energy = Math.min(state.mrX.maxEnergy, state.mrX.energy + bonus);
+  document.getElementById('mediaBonus').textContent = `+${bonus} Energy injected into World`;
+}
+
+// ================= XGP SWARM RELAY: CHUNKING + XOR PARITY + SAFE VAULT =================
+const CHUNK_SIZE = 16384; // 16 KB
+const outgoingCache = new Map();
+const incomingTransfers = new Map();
+
+async function sha256Hex(buffer) {
+  const hash = await crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function xorBuffers(chunks) {
+  const maxLen = Math.max(...chunks.map(c => c.length));
+  const parity = new Uint8Array(maxLen);
+  for (const c of chunks) {
+    for (let i = 0; i < c.length; i++) parity[i] ^= c[i];
+  }
+  return parity;
+}
+
+function u8ToB64(u8) {
+  let bin = '';
+  for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+  return btoa(bin);
+}
+
+function b64ToU8(b64) {
+  const bin = atob(b64);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8;
+}
+
+async function broadcastFile() {
+  const input = document.getElementById('fileInput');
+  const file = input.files[0];
+  if (!file) return;
+  if (file.size > 1.5 * 1024 * 1024) {
+    document.getElementById('relayStatus').textContent = 'Error: File exceeds 1.5 MB MQTT limit';
+    return;
+  }
+  const buf = await file.arrayBuffer();
+  const hash = await sha256Hex(buf);
+  const bytes = new Uint8Array(buf);
+  const totalChunks = Math.ceil(bytes.length / CHUNK_SIZE);
+  const fileId = 'F-' + Math.random().toString(36).substring(2, 8);
+  const cacheObj = { name: file.name, mime: file.type || 'application/octet-stream', hash, totalChunks, chunks: {}, parities: {} };
+
+  for (let i = 0; i < totalChunks; i++) {
+    const slice = bytes.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+    cacheObj.chunks[i] = u8ToB64(slice);
+    sendSwarmPacket('FILE_CHUNK', { fileId, name: cacheObj.name, mime: cacheObj.mime, hash, totalChunks, idx: i, isParity: false, data: cacheObj.chunks[i] });
+
+    if ((i + 1) % 4 === 0 || i === totalChunks - 1) {
+      const groupStart = Math.floor(i / 4) * 4;
+      const groupSlices = [];
+      for (let g = groupStart; g <= i; g++) groupSlices.push(b64ToU8(cacheObj.chunks[g]));
+      const parityB64 = u8ToB64(xorBuffers(groupSlices));
+      const pIdx = Math.floor(i / 4);
+      cacheObj.parities[pIdx] = parityB64;
+      sendSwarmPacket('FILE_CHUNK', { fileId, name: cacheObj.name, mime: cacheObj.mime, hash, totalChunks, idx: pIdx, isParity: true, data: parityB64 });
+    }
+  }
+  outgoingCache.set(fileId, cacheObj);
+  document.getElementById('relayStatus').textContent = `Broadcasted ${file.name} (${totalChunks} chunks + XOR)`;
+}
+
+async function receiveFileChunk(p) {
+  if (!incomingTransfers.has(p.fileId)) {
+    incomingTransfers.set(p.fileId, { name: p.name, mime: p.mime, hash: p.hash, totalChunks: p.totalChunks, chunks: {}, parities: {}, done: false });
+  }
+  const tr = incomingTransfers.get(p.fileId);
+  if (tr.done) return;
+
+  if (p.isParity) tr.parities[p.idx] = p.data;
+  else tr.chunks[p.idx] = p.data;
+
+  // Attempt XOR single-packet recovery per group of 4
+  const numGroups = Math.ceil(tr.totalChunks / 4);
+  for (let g = 0; g < numGroups; g++) {
+    if (!tr.parities[g]) continue;
+    const start = g * 4;
+    const end = Math.min(start + 3, tr.totalChunks - 1);
+    let missingIdx = -1, missingCount = 0;
+    const present = [];
+    for (let i = start; i <= end; i++) {
+      if (tr.chunks[i]) present.push(b64ToU8(tr.chunks[i]));
+      else { missingIdx = i; missingCount++; }
+    }
+    if (missingCount === 1) {
+      present.push(b64ToU8(tr.parities[g]));
+      tr.chunks[missingIdx] = u8ToB64(xorBuffers(present));
+    }
+  }
+
+  // Check completeness
+  const missing = [];
+  for (let i = 0; i < tr.totalChunks; i++) if (!tr.chunks[i]) missing.push(i);
+
+  if (missing.length === 0) {
+    tr.done = true;
+    const parts = [];
+    for (let i = 0; i < tr.totalChunks; i++) parts.push(b64ToU8(tr.chunks[i]));
+    const blob = new Blob(parts, { type: tr.mime });
+    const actualHash = await sha256Hex(await blob.arrayBuffer());
+    addToSafeVault(tr.name, blob, actualHash === tr.hash, actualHash);
+  } else if (missing.length > 1) {
+    sendSwarmPacket('FILE_NACK', { fileId: p.fileId, missing });
+  }
+}
+
+function resubmitMissingChunks(p) {
+  const c = outgoingCache.get(p.fileId);
+  if (!c) return;
+  for (const idx of p.missing) {
+    if (c.chunks[idx]) {
+      sendSwarmPacket('FILE_CHUNK', { fileId: p.fileId, name: c.name, mime: c.mime, hash: c.hash, totalChunks: c.totalChunks, idx, isParity: false, data: c.chunks[idx] });
+    }
+  }
+}
+
+function addToSafeVault(name, blob, verified, hash) {
+  const list = document.getElementById('safeVaultList');
+  if (list.children.length === 1 && list.children[0].tagName === 'DIV' && !list.children[0].classList.contains('vault-item')) {
+    list.innerHTML = '';
+  }
+  const url = URL.createObjectURL(blob);
+  const div = document.createElement('div');
+  div.className = 'vault-item';
+  div.innerHTML = `
+    <div style="font-weight:600;">${name} ${verified ? '✅ SHA-256' : '⚠️ Hash Mismatch'}</div>
+    <div class="mono" style="font-size:10px;color:var(--muted);">${hash.slice(0, 18)}...</div>
+    <a href="${url}" download="${name}" class="btn" style="display:inline-block;margin-top:4px;text-decoration:none;">Download to Device</a>
+  `;
+  list.appendChild(div);
+}
+
+// ================= MAIN LOOP & TELEMETRY PROFILER =================
+let lastTime = performance.now();
+let frameCount = 0;
+let lastFpsTime = lastTime;
+let lastStreamTime = 0;
+
+function loop(now) {
+  const t0 = performance.now();
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+
+  // Physics ticks
+  stepEntity(state.mrX, true, dt);
+  for (const yEnt of state.groupY) stepEntity(yEnt, false, dt);
+  updateEcosystem(dt);
+  render();
+
+  const computeTime = performance.now() - t0;
+  frameCount++;
+
+  // 1s Telemetry Update
+  if (now - lastFpsTime >= 1000) {
+    const fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
+    document.getElementById('fpsVal').textContent = fps;
+    document.getElementById('computeMs').textContent = computeTime.toFixed(2) + ' ms';
+    document.getElementById('energyVal').textContent = Math.round(state.mrX.energy);
+    document.getElementById('popYVal').textContent = state.groupY.filter(y => y.energy > 0).length;
+
+    if (performance.memory) {
+      document.getElementById('ramMb').textContent = (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + ' MB';
+    }
+
+    const kbs = (bytesTransferred / 1024).toFixed(2);
+    document.getElementById('trafficKbs').textContent = kbs + ' KB/s';
+    document.getElementById('pktRate').textContent = packetsTransferred + ' pkt/s';
+
+    // Prune stale peers (>10s)
+    for (const [id, ts] of peers.entries()) if (now - ts > 10000) peers.delete(id);
+    document.getElementById('peerCount').textContent = peers.size;
+
+    frameCount = 0;
+    bytesTransferred = 0;
+    packetsTransferred = 0;
+    lastFpsTime = now;
+  }
+
+  // 1.5s Live Visual Snapshot & Telemetry Stream to God Console
+  if (now - lastStreamTime >= 1500) {
+    lastStreamTime = now;
+    const snapCanvas = document.createElement('canvas');
+    snapCanvas.width = 240; snapCanvas.height = 150;
+    snapCanvas.getContext('2d').drawImage(canvas, 0, 0, 240, 150);
+    const snapshot = snapCanvas.toDataURL('image/jpeg', 0.45);
+
+    const payload = {
+      theta: state.theta,
+      gen: state.gen,
+      energy: Math.round(state.mrX.energy),
+      seamsCount: state.seams.size,
+      dna: state.dnaLog.slice(-64),
+      snapshot,
+      telemetry: {
+        fps: parseInt(document.getElementById('fpsVal').textContent) || 60,
+        computeMs: parseFloat(computeTime.toFixed(2)),
+        ramMb: performance.memory ? parseFloat((performance.memory.usedJSHeapSize / 1048576).toFixed(1)) : 0
+      }
+    };
+    const strLen = JSON.stringify(payload).length;
+    payload.telemetry.stateKb = parseFloat((strLen / 1024).toFixed(2));
+    document.getElementById('stateKb').textContent = payload.telemetry.stateKb + ' KB';
+
+    sendSwarmPacket('NODE_TELEMETRY', payload);
+  }
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
