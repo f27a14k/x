@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>XGP v3.4 — The Architect's Console (Omniverse Flight & Sharding)</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  :root {
+    --bg: #070b14;
+    --panel: #0f172a;
+    --border: #1e293b;
+    --accent: #38bdf8;
+    --purple: #a855f7;
+    --green: #10b981;
+    --amber: #f59e0b;
+    --red: #ef4444;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+  body { background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; color: var(--accent); }
+  .badge { background: rgba(56, 189, 248, 0.15); border: 1px solid var(--accent); padding: 2px 8px; border-radius: 99px; font-size: 11px; }
+  
+  .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  select, input, button {
+    background: #1e293b;
+    color: var(--text);
+    border: 1px solid #334155;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 13px;
+  }
+  button { cursor: pointer; font-weight: 600; transition: 0.15s; }
+  button:hover { background: #334155; }
+  button.primary { background: var(--accent); color: #0f172a; border: none; }
+  button.primary:hover { background: #7dd3fc; }
+  button.purple { background: var(--purple); color: #fff; border: none; }
+  button.purple:hover { background: #c084fc; }
+  button.danger { background: var(--red); color: #fff; border: none; }
+
+  .telemetry-bar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 8px;
+    padding: 10px 18px;
+    background: #0b1120;
+    border-bottom: 1px solid var(--border);
+  }
+  .stat-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    padding: 8px 12px;
+    border-radius: 8px;
+  }
+  .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+  .stat-val { font-size: 18px; font-weight: 700; margin-top: 2px; color: var(--accent); }
+  
+  .main-grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    overflow: hidden;
+  }
+  @media (max-width: 960px) {
+    .main-grid { grid-template-columns: 1fr; overflow-y: auto; }
+  }
+
+  .nodes-area {
+    padding: 16px;
+    overflow-y: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+    align-content: start;
+  }
+  .node-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.2s;
+  }
+  .node-card.streaming { border-color: var(--accent); box-shadow: 0 0 15px rgba(56, 189, 248, 0.15); }
+  .node-header { display: flex; justify-content: space-between; align-items: center; }
+  .node-title { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); }
+  .shard-tag { font-size: 11px; background: #1e293b; padding: 2px 6px; border-radius: 4px; color: var(--muted); }
+  
+  .stream-box {
+    width: 100%;
+    height: 150px;
+    background: #020617;
+    border-radius: 6px;
+    border: 1px dashed #334155;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+  }
+  .stream-box img { width: 100%; height: 100%; object-fit: cover; }
+  .stream-placeholder { font-size: 12px; color: var(--muted); text-align: center; padding: 10px; }
+
+  .node-meta { font-size: 12px; color: var(--muted); display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .entity-pill {
+    font-size: 11px;
+    padding: 3px 7px;
+    border-radius: 4px;
+    background: rgba(168, 85, 247, 0.15);
+    border: 1px solid rgba(168, 85, 247, 0.4);
+    color: #e9d5ff;
+    margin-top: 2px;
+  }
+  .node-actions { display: flex; gap: 6px; margin-top: 4px; }
+  .node-actions button { flex: 1; font-size: 12px; padding: 5px; }
+
+  .sidebar {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .tabs { display: flex; border-bottom: 1px solid var(--border); }
+  .tab {
+    flex: 1;
+    padding: 10px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+  }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); background: rgba(56, 189, 248, 0.05); }
+  
+  .tab-content { flex: 1; overflow-y: auto; padding: 14px; display: none; flex-direction: column; gap: 12px; }
+  .tab-content.active { display: flex; }
+
+  .flight-item {
+    background: #0b1120;
+    border-left: 3px solid var(--purple);
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+  .flight-time { font-size: 10px; color: var(--muted); }
+  .flight-route { font-weight: 700; color: #e9d5ff; margin: 2px 0; }
+  
+  .form-group { display: flex; flex-direction: column; gap: 5px; }
+  .form-group label { font-size: 12px; color: var(--muted); }
+  
+  canvas#sparkline { width: 100%; height: 42px; background: #020617; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span>🌌 THE ARCHITECT'S CONSOLE</span>
+    <span class="badge">XGP v3.4 OMNIVERSE</span>
+  </div>
+  <div class="controls">
+    <select id="shardFilter">
+      <option value="ALL">🌐 All Shards (ภาพรวมพหุจักรวาล)</option>
+      <option value="shard-01">Shard-01</option>
+      <option value="shard-02">Shard-02</option>
+      <option value="shard-03">Shard-03</option>
+      <option value="shard-04">Shard-04</option>
+    </select>
+    <button class="purple" onclick="recallAllTravelers()">🌀 Recall All Travelers (เรียกกลับโลกเกิด)</button>
+    <button onclick="sendPingProbe()">📡 Ping Swarm</button>
+    <span id="connStatus" style="font-size:12px; color:var(--amber);">Connecting...</span>
+  </div>
+</header>
+
+<div class="telemetry-bar">
+  <div class="stat-card">
+    <div class="stat-label">Active Worlds</div>
+    <div class="stat-val" id="statNodes">0</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Live Streams</div>
+    <div class="stat-val" id="statStreams">0</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Travelers (ข้ามมิติ)</div>
+    <div class="stat-val" id="statTravelers" style="color:var(--purple);">0</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Avg Swarm FPS</div>
+    <div class="stat-val" id="statFps">0</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Ping RTT</div>
+    <div class="stat-val" id="statPing">-- ms</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-label">Traffic Sparkline</div>
+    <canvas id="sparkline" width="140" height="42"></canvas>
+  </div>
+</div>
+
+<div class="main-grid">
+  <div class="nodes-area" id="nodesGrid">
+    <div style="grid-column: 1/-1; text-align:center; color:var(--muted); padding:40px;">
+      กำลังรอสัญญาณ Heartbeat จากโลกต่างๆ ในเครือข่าย XGP v3.4...
+    </div>
+  </div>
+
+  <aside class="sidebar">
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab('flight')">🌀 Flight Log</div>
+      <div class="tab" onclick="switchTab('dna')">🧬 DNA & Portal</div>
+      <div class="tab" onclick="switchTab('media')">📡 Media Broadcast</div>
+    </div>
+
+    <!-- Tab 1: Omniverse Flight Log -->
+    <div class="tab-content active" id="tab-flight">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:12px; color:var(--muted);">บันทึกการเดินทางข้ามมิติ (Real-time)</span>
+        <button style="font-size:11px; padding:3px 8px;" onclick="clearFlightLog()">ล้างประวัติ</button>
+      </div>
+      <div id="flightList" style="display:flex; flex-direction:column; gap:8px;">
+        <div style="font-size:12px; color:var(--muted); text-align:center; padding:20px;">
+          ยังไม่มีการวาร์ปข้ามมิติในขณะนี้
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 2: DNA Cloning & Portal Force -->
+    <div class="tab-content" id="tab-dna">
+      <div class="form-group">
+        <label>เลือกโหนดต้นทาง (Source DNA)</label>
+        <select id="dnaSource"></select>
+      </div>
+      <div class="form-group">
+        <label>เลือกโหนดปลายทาง (Target World)</label>
+        <select id="dnaTarget"></select>
+      </div>
+      <button class="primary" onclick="cloneDna()">🧬 โคลนนิ่งสายบิต DNA ข้ามโหนด</button>
+      <hr style="border-color:var(--border); margin:6px 0;">
+      <div class="form-group">
+        <label>สั่งเปิดประตูมิติฉุกเฉิน (Force Portal Jump)</label>
+        <select id="jumpNode"></select>
+      </div>
+      <button class="purple" onclick="forcePortalJump()">🌀 สั่งให้นาย X วาร์ปข้ามโลกทันที</button>
+    </div>
+
+    <!-- Tab 3: Media & Ad Broadcast -->
+    <div class="tab-content" id="tab-media">
+      <div class="form-group">
+        <label>ประเภทสื่อ (Media Type)</label>
+        <select id="mediaType">
+          <option value="image">รูปภาพ / ป้ายประกาศ (Image URL)</option>
+          <option value="video">วิดีโอ (MP4 URL)</option>
+          <option value="audio">เสียง / เพลง (MP3 URL)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>ลิงก์ไฟล์สื่อ (Direct URL)</label>
+        <input type="text" id="mediaUrl" placeholder="https://example.com/banner.jpg">
+      </div>
+      <div class="form-group">
+        <label>ข้อความบรรยาย / โบนัสพลังงาน (+Steps)</label>
+        <input type="text" id="mediaCaption" value="พลังงานจากพระเจ้า +500 ก้าว">
+      </div>
+      <button class="primary" onclick="broadcastMedia()">📡 ถ่ายทอดสื่อสู่ทุกโลกใน Shard</button>
+      <button class="danger" onclick="stopMediaBroadcast()">⏹ ปิดหน้าต่างสื่อทั้งหมด</button>
+    </div>
+  </aside>
+</div>
+
+<script>
+  const CHANNEL = "xgp-omniverse-prime";
+  const BROKER = "wss://broker.emqx.io:8084/mqtt";
+  const nodes = new Map();
+  const streamingNodes = new Set();
+  const trafficHistory = new Array(30).fill(0);
+  let bytesThisSec = 0;
+  let lastPingSent = 0;
+
+  const client = mqtt.connect(BROKER, {
+    clientId: "god-console-" + Math.random().toString(16).slice(2, 8),
+    clean: true
+  });
+
+  client.on("connect", () => {
+    document.getElementById("connStatus").textContent = "🟢 Connected (v3.4)";
+    document.getElementById("connStatus").style.color = "var(--green)";
+    client.subscribe(`xgp/v3.4/${CHANNEL}/+/heartbeat`);
+    client.subscribe(`xgp/v3.4/${CHANNEL}/+/stream`);
+    client.subscribe(`xgp/v3.4/${CHANNEL}/+/migration_log`);
+    client.subscribe(`xgp/v3.4/${CHANNEL}/+/pong`);
+  });
+
+  client.on("message", (topic, payload) => {
+    bytesThisSec += payload.length;
+    try {
+      const data = JSON.parse(payload.toString());
+      const parts = topic.split("/");
+      const shard = parts[3];
+      const type = parts[4];
+
+      if (type === "heartbeat") {
+        nodes.set(data.nodeId, { ...data, shard, lastSeen: Date.now(), snapshot: nodes.get(data.nodeId)?.snapshot || null });
+        updateNodeSelectors();
+        renderNodes();
+      } else if (type === "stream") {
+        const existing = nodes.get(data.nodeId);
+        if (existing) {
+          existing.snapshot = data.image;
+          existing.lastSeen = Date.now();
+          renderNodes();
+        }
+      } else if (type === "migration_log") {
+        addFlightLog(data);
+      } else if (type === "pong") {
+        if (lastPingSent > 0) {
+          const rtt = Date.now() - lastPingSent;
+          document.getElementById("statPing").textContent = rtt + " ms";
+        }
+      }
+    } catch (e) {}
+  });
+
+  function toggleStream(nodeId, shard) {
+    if (streamingNodes.has(nodeId)) {
+      streamingNodes.delete(nodeId);
+      client.publish(`xgp/v3.4/${CHANNEL}/${shard}/control`, JSON.stringify({ cmd: "STREAM_OFF", target: nodeId }));
+    } else {
+      streamingNodes.add(nodeId);
+      client.publish(`xgp/v3.4/${CHANNEL}/${shard}/control`, JSON.stringify({ cmd: "STREAM_ON", target: nodeId, duration: 60 }));
+    }
+    renderNodes();
+  }
+
+  function recallSingle(soulId) {
+    const targetShard = getActiveShardTopic();
+    client.publish(`xgp/v3.4/${CHANNEL}/${targetShard}/control`, JSON.stringify({ cmd: "RECALL_SOUL", soulId }));
+    addFlightLog({ soulId, from: "Omniverse", to: "Home World", reason: "Architect Recall", time: new Date().toLocaleTimeString() });
+  }
+
+  function recallAllTravelers() {
+    ["shard-01", "shard-02", "shard-03", "shard-04"].forEach(s => {
+      client.publish(`xgp/v3.4/${CHANNEL}/${s}/control`, JSON.stringify({ cmd: "RECALL_ALL" }));
+    });
+    addFlightLog({ soulId: "ALL TRAVELERS", from: "All Shards", to: "Origin Worlds", reason: "Global Recall", time: new Date().toLocaleTimeString() });
+  }
+
+  function forcePortalJump() {
+    const nodeId = document.getElementById("jumpNode").value;
+    const node = nodes.get(nodeId);
+    if (!node) return;
+    client.publish(`xgp/v3.4/${CHANNEL}/${node.shard}/control`, JSON.stringify({ cmd: "FORCE_JUMP", target: nodeId }));
+  }
+
+  function cloneDna() {
+    const srcId = document.getElementById("dnaSource").value;
+    const dstId = document.getElementById("dnaTarget").value;
+    const src = nodes.get(srcId);
+    const dst = nodes.get(dstId);
+    if (!src || !dst) return;
+    client.publish(`xgp/v3.4/${CHANNEL}/${dst.shard}/control`, JSON.stringify({
+      cmd: "INJECT_DNA",
+      target: dstId,
+      dna: src.dna || "10110010",
+      theta: src.theta || 60
+    }));
+    alert(`ส่ง DNA จาก ${srcId} ไปยัง ${dstId} เรียบร้อย`);
+  }
+
+  function broadcastMedia() {
+    const type = document.getElementById("mediaType").value;
+    const url = document.getElementById("mediaUrl").value.trim();
+    const caption = document.getElementById("mediaCaption").value;
+    if (!url) return alert("กรุณาใส่ลิงก์สื่อก่อนครับ");
+    const shards = getTargetShards();
+    shards.forEach(s => {
+      client.publish(`xgp/v3.4/${CHANNEL}/${s}/media`, JSON.stringify({ action: "PLAY", type, url, caption, bonusEnergy: 500 }));
+    });
+  }
+
+  function stopMediaBroadcast() {
+    const shards = getTargetShards();
+    shards.forEach(s => {
+      client.publish(`xgp/v3.4/${CHANNEL}/${s}/media`, JSON.stringify({ action: "STOP" }));
+    });
+  }
+
+  function sendPingProbe() {
+    lastPingSent = Date.now();
+    const shards = getTargetShards();
+    shards.forEach(s => {
+      client.publish(`xgp/v3.4/${CHANNEL}/${s}/control`, JSON.stringify({ cmd: "PING_PROBE" }));
+    });
+  }
+
+  function getTargetShards() {
+    const filter = document.getElementById("shardFilter").value;
+    return filter === "ALL" ? ["shard-01", "shard-02", "shard-03", "shard-04"] : [filter];
+  }
+
+  function getActiveShardTopic() {
+    const filter = document.getElementById("shardFilter").value;
+    return filter === "ALL" ? "+" : filter;
+  }
+
+  function addFlightLog(entry) {
+    const list = document.getElementById("flightList");
+    if (list.children.length === 1 && list.children[0].textContent.includes("ยังไม่มี")) {
+      list.innerHTML = "";
+    }
+    const item = document.createElement("div");
+    item.className = "flight-item";
+    item.innerHTML = `
+      <div class="flight-time">${entry.time || new Date().toLocaleTimeString()} • ${entry.reason || "Portal Jump"}</div>
+      <div class="flight-route">🧬 ${entry.soulId} : ${entry.from} ➔ ${entry.to}</div>
+    `;
+    list.prepend(item);
+    if (list.children.length > 40) list.lastChild.remove();
+  }
+
+  function clearFlightLog() {
+    document.getElementById("flightList").innerHTML = "";
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll(".tab").forEach((t, i) => {
+      t.classList.toggle("active", ["flight", "dna", "media"][i] === name);
+    });
+    document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
+    document.getElementById("tab-" + name).classList.add("active");
+  }
+
+  function updateNodeSelectors() {
+    const ids = Array.from(nodes.keys());
+    ["dnaSource", "dnaTarget", "jumpNode"].forEach(selId => {
+      const sel = document.getElementById(selId);
+      const current = sel.value;
+      sel.innerHTML = ids.map(id => `<option value="${id}">${id} (${nodes.get(id).shard})</option>`).join("");
+      if (ids.includes(current)) sel.value = current;
+    });
+  }
+
+  function renderNodes() {
+    const filter = document.getElementById("shardFilter").value;
+    const grid = document.getElementById("nodesGrid");
+    const now = Date.now();
+    let totalFps = 0, activeCount = 0, travelerCount = 0;
+
+    for (const [id, n] of nodes.entries()) {
+      if (now - n.lastSeen > 12000) {
+        nodes.delete(id);
+        streamingNodes.delete(id);
+      }
+    }
+
+    const filtered = Array.from(nodes.values()).filter(n => filter === "ALL" || n.shard === filter);
+    filtered.forEach(n => {
+      activeCount++;
+      totalFps += (n.fps || 0);
+      if (n.visitors && n.visitors.length > 0) travelerCount += n.visitors.length;
+    });
+
+    document.getElementById("statNodes").textContent = activeCount;
+    document.getElementById("statStreams").textContent = streamingNodes.size;
+    document.getElementById("statTravelers").textContent = travelerCount;
+    document.getElementById("statFps").textContent = activeCount ? Math.round(totalFps / activeCount) : 0;
+
+    if (filtered.length === 0) {
+      grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; color:var(--muted); padding:40px;">ไม่พบโหนดที่ออนไลน์อยู่ในเงื่อนไขที่เลือก</div>`;
+      return;
+    }
+
+    grid.innerHTML = filtered.map(n => {
+      const isStream = streamingNodes.has(n.nodeId);
+      const homeStatus = n.isHomeAway ? `<span style="color:var(--amber);">✈️ เดินทางไป ${n.awayAt || "ต่างมิติ"}</span>` : `<span style="color:var(--green);">🏠 ประจำการในโลก</span>`;
+      const visitorsHtml = (n.visitors || []).map(v => `
+        <div class="entity-pill">
+          🛸 แขกต่างมิติ: <b>${v.soulId}</b> (จาก ${v.originNode})
+          <button style="padding:1px 5px; font-size:10px; margin-left:4px;" onclick="recallSingle('${v.soulId}')">ส่งกลับ</button>
+        </div>
+      `).join("");
+
+      return `
+        <div class="node-card ${isStream ? "streaming" : ""}">
+          <div class="node-header">
+            <div class="node-title">
+              <span class="dot" style="background:${n.worldColor || '#38bdf8'}"></span>
+              <span>${n.nodeId}</span>
+            </div>
+            <span class="shard-tag">${n.shard}</span>
+          </div>
+          <div class="stream-box">
+            ${isStream && n.snapshot
+              ? `<img src="${n.snapshot}" alt="Live Stream">`
+              : `<div class="stream-placeholder">${isStream ? "กำลังรอภาพเฟรมแรก..." : "โหมดประหยัดแบนด์วิดท์ (Heartbeat Only)"}</div>`
+            }
+          </div>
+          <div class="node-meta">
+            <div>Gen: <b>${n.gen || 1}</b> | θ: <b>${n.theta || 60}°</b></div>
+            <div>FPS: <b>${n.fps || 0}</b> | E: <b>${Math.round(n.energy || 0)}</b></div>
+            <div style="grid-column:1/-1;">นาย X เจ้าถิ่น: ${homeStatus}</div>
+          </div>
+          ${visitorsHtml}
+          <div class="node-actions">
+            <button class="${isStream ? "danger" : "primary"}" onclick="toggleStream('${n.nodeId}', '${n.shard}')">
+              ${isStream ? "⏹ ปิดภาพสด" : "👁 เปิดดูภาพสด"}
+            </button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  document.getElementById("shardFilter").addEventListener("change", renderNodes);
+
+  setInterval(() => {
+    trafficHistory.push(bytesThisSec / 1024);
+    trafficHistory.shift();
+    bytesThisSec = 0;
+    const canvas = document.getElementById("sparkline");
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const max = Math.max(...trafficHistory, 5);
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    trafficHistory.forEach((val, idx) => {
+      const x = (idx / (trafficHistory.length - 1)) * canvas.width;
+      const y = canvas.height - (val / max) * (canvas.height - 6) - 3;
+      if (idx === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  }, 1000);
+</script>
+</body>
+</html>

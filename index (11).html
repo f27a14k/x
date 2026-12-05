@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>X-Genesis Protocol v3.4 — Agent X Node (Inter-World Portal)</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  :root {
+    --bg: #07090f;
+    --panel: rgba(13, 18, 30, 0.88);
+    --border: rgba(56, 189, 248, 0.25);
+    --accent: #38bdf8;
+    --portal: #a855f7;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --good: #10b981;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; }
+  body { background: var(--bg); color: var(--text); overflow: hidden; height: 100vh; width: 100vw; }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+
+  /* HUD Top Left */
+  .hud-top {
+    position: fixed; top: 12px; left: 12px; z-index: 20;
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border);
+    padding: 8px 14px; border-radius: 10px; backdrop-filter: blur(8px);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+  }
+  .badge {
+    font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 6px;
+    background: rgba(56, 189, 248, 0.15); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.3);
+  }
+  .badge.portal { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.4); }
+  .badge.away { background: rgba(245, 158, 11, 0.2); color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 5px; background: var(--danger); }
+  .status-dot.online { background: var(--good); box-shadow: 0 0 8px var(--good); }
+
+  /* Lens Bar Bottom */
+  .lens-bar {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 20;
+    display: flex; gap: 6px; background: var(--panel); border: 1px solid var(--border);
+    padding: 6px; border-radius: 12px; backdrop-filter: blur(8px);
+  }
+  .lens-btn {
+    background: transparent; color: var(--muted); border: 1px solid transparent;
+    padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: all 0.2s;
+  }
+  .lens-btn:hover { color: var(--text); background: rgba(255,255,255,0.05); }
+  .lens-btn.active { background: rgba(56, 189, 248, 0.2); color: var(--accent); border-color: var(--accent); }
+  .lens-btn.warp { color: #d8b4fe; border-color: rgba(168, 85, 247, 0.4); }
+  .lens-btn.warp:hover { background: rgba(168, 85, 247, 0.25); color: #fff; }
+
+  /* Collapsible Drawer Right */
+  .drawer-toggle {
+    position: fixed; top: 12px; right: 12px; z-index: 30;
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    padding: 8px 12px; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 13px;
+  }
+  .drawer {
+    position: fixed; top: 54px; right: 12px; width: 320px; max-height: calc(100vh - 70px);
+    overflow-y: auto; z-index: 25; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px; backdrop-filter: blur(12px);
+    display: flex; flex-direction: column; gap: 12px; transition: transform 0.25s ease, opacity 0.25s ease;
+  }
+  .drawer.hidden { transform: translateX(350px); opacity: 0; pointer-events: none; }
+  .section { border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px; }
+  .section:first-child { border-top: none; padding-top: 0; }
+  .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px; color: var(--accent); margin-bottom: 8px; font-weight: 700; }
+  .row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px; }
+  select, input[type="number"], input[type="text"] {
+    background: rgba(0,0,0,0.4); border: 1px solid var(--border); color: var(--text);
+    padding: 4px 8px; border-radius: 6px; font-size: 12px;
+  }
+  button.action {
+    width: 100%; padding: 7px; border-radius: 7px; border: 1px solid var(--border);
+    background: rgba(56, 189, 248, 0.15); color: var(--accent); font-weight: 600; font-size: 12px;
+    cursor: pointer; margin-top: 4px;
+  }
+  button.action:hover { background: rgba(56, 189, 248, 0.3); }
+  button.action.purple { background: rgba(168, 85, 247, 0.2); color: #e9d5ff; border-color: rgba(168, 85, 247, 0.45); }
+  button.action.purple:hover { background: rgba(168, 85, 247, 0.35); }
+
+  .log-box {
+    background: rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 6px; padding: 6px; font-size: 11px; max-height: 110px; overflow-y: auto;
+    color: var(--muted); line-height: 1.4;
+  }
+  .log-box div { margin-bottom: 3px; border-bottom: 1px dashed rgba(255,255,255,0.05); padding-bottom: 2px; }
+
+  /* Floating Media Overlay */
+  #mediaOverlay {
+    position: fixed; bottom: 70px; left: 16px; width: 280px; z-index: 40;
+    background: var(--panel); border: 1px solid var(--accent); border-radius: 10px;
+    padding: 10px; display: none; box-shadow: 0 8px 30px rgba(0,0,0,0.7);
+  }
+  #mediaOverlay .m-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--accent); margin-bottom: 6px; font-weight: 700; }
+  #mediaContent img, #mediaContent video { width: 100%; border-radius: 6px; max-height: 160px; object-fit: cover; }
+</style>
+</head>
+<body>
+
+<canvas id="worldCanvas"></canvas>
+
+<!-- Top Status HUD -->
+<div class="hud-top">
+  <span style="font-size:13px;font-weight:700;"><span id="netDot" class="status-dot"></span>XGP v3.4</span>
+  <span class="badge" id="nodeBadge">Node: ---</span>
+  <span class="badge portal" id="soulBadge">Soul: ---</span>
+  <span class="badge" id="shardBadge">Shard: shard-01</span>
+  <span class="badge" id="homeStatusBadge">Mr.X: ประจำการ (Home)</span>
+  <span class="badge" id="visitorCountBadge">Visitors: 0</span>
+  <span class="badge" id="perfBadge">FPS: 60 | E: 100%</span>
+</div>
+
+<!-- Drawer Toggle -->
+<button class="drawer-toggle" onclick="toggleDrawer()">⚙️ ควบคุม & พหุจักรวาล</button>
+
+<!-- Right Control Drawer -->
+<div class="drawer" id="controlDrawer">
+  <div class="section">
+    <div class="section-title">1. พาสปอร์ตจิตวิญญาณ & ข้ามมิติ</div>
+    <div class="row"><span>Soul ID ประจำตัว:</span> <strong id="drawerSoulId" style="color:#d8b4fe;">---</strong></div>
+    <div class="row"><span>สีประจำโลกเกิด:</span> <span id="homeColorSwatch" style="display:inline-block;width:14px;height:14px;border-radius:50%;"></span></div>
+    <div class="row"><span>สถานะนาย X ของเรา:</span> <strong id="drawerHomeState">อยู่ในโลกนี้</strong></div>
+    <div class="row"><span>โหนดเพื่อนบ้านออนไลน์:</span> <strong id="peerCount">0 โหนด</strong></div>
+    <button class="action purple" onclick="triggerPortalJump()">🌀 เปิดประตูมิติส่งนาย X ข้ามโลก</button>
+    <button class="action" onclick="recallMyMrX()">🏠 เรียกตัวนาย X กลับโลกเกิด (Recall)</button>
+  </div>
+
+  <div class="section">
+    <div class="section-title">2. เครือข่าย & Dynamic Sharding</div>
+    <div class="row">
+      <span>ห้องย่อย (Shard):</span>
+      <select id="shardSelect" onchange="changeShard(this.value)">
+        <option value="shard-01">shard-01 (Prime)</option>
+        <option value="shard-02">shard-02 (Beta)</option>
+        <option value="shard-03">shard-03 (Gamma)</option>
+        <option value="shard-04">shard-04 (Delta)</option>
+      </select>
+    </div>
+    <div class="row"><span>On-Demand Stream:</span> <strong id="streamStatus" style="color:var(--muted);">Standby (ประหยัดแบนด์วิดท์)</strong></div>
+    <div class="row"><span>Telemetry:</span> <span id="telemetryText">RAM: -- MB | Net: 0 KB/s</span></div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">3. ฟิสิกส์ & ระบบนิเวศ (Kernel v3.4)</div>
+    <div class="row">
+      <span>มุมเรขาคณิต (θ):</span>
+      <select id="angleSelect" onchange="state.theta = parseFloat(this.value)">
+        <option value="60">60° (รังผึ้ง - ประสิทธิภาพสูงสุด)</option>
+        <option value="90">90° (กริดตั้งฉาก)</option>
+        <option value="72">72° (ห้าเหลี่ยม Geodesic)</option>
+        <option value="137.5">137.5° (Golden Angle)</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>โหมด Stigmergy W(e):</span>
+      <select id="decaySelect" onchange="state.decayMode = this.value">
+        <option value="hybrid">Hybrid (สมดุลเกิด-ดับ)</option>
+        <option value="permanent">Permanent (จารึกถาวร)</option>
+        <option value="fulldecay">Full Decay (ย่อยสลายเร็ว)</option>
+      </select>
+    </div>
+    <div class="row">
+      <span>คลิกบนแผนที่เพื่อ:</span>
+      <select id="clickTool">
+        <option value="waypoint">ปักหมุด Waypoint</option>
+        <option value="energy">วาง Energy Zone (+พลังงาน)</option>
+        <option value="portal">ย้ายตำแหน่งประตูมิติ</option>
+      </select>
+    </div>
+    <button class="action" onclick="manualStep('F')">ก้าวเดิน (F = 1)</button>
+    <button class="action" onclick="manualStep('R')">หักเลี้ยว (R = 0)</button>
+  </div>
+
+  <div class="section">
+    <div class="section-title">4. บันทึกเหตุการณ์ & Safe Vault</div>
+    <div class="log-box" id="eventLog"></div>
+    <div id="vaultBox" style="margin-top:6px;font-size:11px;color:var(--muted);">Safe Vault: ยังไม่มีไฟล์รับเข้า</div>
+  </div>
+</div>
+
+<!-- Floating Media Overlay -->
+<div id="mediaOverlay">
+  <div class="m-head">
+    <span>📡 ARCHITECT MEDIA BROADCAST</span>
+    <span style="cursor:pointer;" onclick="document.getElementById('mediaOverlay').style.display='none'">✖</span>
+  </div>
+  <div id="mediaContent"></div>
+</div>
+
+<script>
+// ==========================================
+// 1. IDENTITY & SOUL PASSPORT SETUP
+// ==========================================
+const randomHex = (len) => [...Array(len)].map(() => Math.floor(Math.random() * 16).toString(16)).join('').toUpperCase();
+const NODE_ID = 'NODE-' + randomHex(4);
+const SOUL_ID = 'X-' + NODE_ID.split('-')[1] + '-' + randomHex(3);
+
+// Generate distinct HSL color for this home world
+const HOME_HUE = Math.floor(Math.random() * 360);
+const HOME_COLOR = `hsl(${HOME_HUE}, 85%, 60%)`;
+
+const CHANNEL = 'xgp-omniverse-prime';
+let currentShard = 'shard-01';
+
+document.getElementById('nodeBadge').textContent = NODE_ID;
+document.getElementById('soulBadge').textContent = 'Soul: ' + SOUL_ID;
+document.getElementById('drawerSoulId').textContent = SOUL_ID;
+document.getElementById('homeColorSwatch').style.background = HOME_COLOR;
+
+function logEvent(msg) {
+  const box = document.getElementById('eventLog');
+  const div = document.createElement('div');
+  const time = new Date().toLocaleTimeString('th-TH', { hour12: false });
+  div.textContent = `[${time}] ${msg}`;
+  box.prepend(div);
+  if (box.children.length > 35) box.removeChild(box.lastChild);
+}
+
+// ==========================================
+// 2. UNIFIED DECISION KERNEL & WORLD STATE
+// ==========================================
+const canvas = document.getElementById('worldCanvas');
+const ctx = canvas.getContext('2d');
+let W = canvas.width = window.innerWidth;
+let H = canvas.height = window.innerHeight;
+
+window.addEventListener('resize', () => {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+});
+
+const state = {
+  theta: 60,
+  decayMode: 'hybrid',
+  lens: 'global', // global, local, code, geodesic
+  camera: { x: 0, y: 0, zoom: 1, angle: 0 },
+  seams: new Map(), // key: "x1,y1|x2,y2" -> { weight, ownerColor, lastTick }
+  waypoint: null,
+  energyZones: [],
+  portals: [
+    { id: 'P-ALPHA', x: 180, y: -120, radius: 28 },
+    { id: 'P-OMEGA', x: -180, y: 140, radius: 28 }
+  ],
+  // Native Mr.X (Home Entity)
+  homeMrX: {
+    soulId: SOUL_ID,
+    originNode: NODE_ID,
+    homeColor: HOME_COLOR,
+    x: 0, y: 0, angle: 0,
+    gen: 1,
+    energy: 300,
+    maxEnergy: 300,
+    dna: '101100101110',
+    stepIndex: 0,
+    status: 'HOME', // 'HOME' or 'AWAY'
+    visitingNode: null,
+    portalCooldown: 0
+  },
+  // Visiting Mr.X entities from other dimensions
+  visitors: [],
+  // Local Group Y agents
+  groupY: [],
+  peers: new Map(), // peerNodeId -> { lastSeen, shard }
+  streamUntil: 0,
+  bytesSent: 0,
+  bytesRecv: 0,
+  fps: 60
+};
+
+// Spawn initial Group Y
+for (let i = 0; i < 14; i++) {
+  const a = (Math.PI * 2 * i) / 14;
+  state.groupY.push({
+    x: Math.cos(a) * 80,
+    y: Math.sin(a) * 80,
+    angle: a,
+    energy: 100,
+    dna: randomHex(3)
+  });
+}
+
+// Unified Decision Pipeline: Sense -> Evaluate -> Act
+class DecisionKernel {
+  static stepEntity(entity, isMrX, dt) {
+    if (entity.portalCooldown > 0) entity.portalCooldown -= dt;
+
+    // 1. SENSE: Check 1-step ahead seam density & waypoint
+    const stepLen = 14;
+    const rad = (entity.angle * Math.PI) / 180;
+    const nx = entity.x + Math.cos(rad) * stepLen;
+    const ny = entity.y + Math.sin(rad) * stepLen;
+
+    const key = seamKey(entity.x, entity.y, nx, ny);
+    const seam = state.seams.get(key);
+    const density = seam ? seam.weight : 0;
+
+    // 2. EVALUATE: Decide F (1) or R (0)
+    let bit = '1';
+    if (isMrX && state.waypoint) {
+      const targetAngle = (Math.atan2(state.waypoint.y - entity.y, state.waypoint.x - entity.x) * 180) / Math.PI;
+      const diff = normalizeAngle(targetAngle - entity.angle);
+      if (Math.abs(diff) > state.theta * 0.6) bit = '0';
+      if (Math.hypot(state.waypoint.x - entity.x, state.waypoint.y - entity.y) < 18) {
+        state.waypoint = null;
+      }
+    } else {
+      // Density Gate & DNA pattern
+      if (density >= 8) {
+        bit = '0'; // Turn at high density wall
+      } else {
+        const dnaBit = entity.dna[entity.stepIndex % entity.dna.length];
+        bit = (dnaBit === '1' || Math.random() < 0.65) ? '1' : '0';
+      }
+    }
+    entity.stepIndex = (entity.stepIndex || 0) + 1;
+
+    // 3. ACT: Execute movement & write Stigmergy
+    if (bit === '1') {
+      const prevX = entity.x, prevY = entity.y;
+      entity.x = nx;
+      entity.y = ny;
+      writeSeam(prevX, prevY, entity.x, entity.y, entity.homeColor || '#38bdf8');
+      entity.energy -= isMrX ? 0.35 : 0.45;
+    } else {
+      entity.angle = normalizeAngle(entity.angle + state.theta);
+      entity.energy -= 0.15;
+    }
+
+    // Energy Zone absorption
+    for (const ez of state.energyZones) {
+      if (Math.hypot(entity.x - ez.x, entity.y - ez.y) < ez.radius) {
+        entity.energy = Math.min(entity.maxEnergy || 100, entity.energy + 1.5);
+      }
+    }
+
+    // Check Portal Collision for Mr.X (Home or Visitor)
+    if (isMrX && entity.portalCooldown <= 0) {
+      for (const p of state.portals) {
+        if (Math.hypot(entity.x - p.x, entity.y - p.y) < p.radius) {
+          handlePortalEnter(entity, p);
+          break;
+        }
+      }
+    }
+
+    // Awakening & Generation Succession
+    if (entity.energy <= 0) {
+      if (isMrX) {
+        if (entity.originNode === NODE_ID) {
+          entity.gen += 1;
+          entity.energy = entity.maxEnergy;
+          entity.dna = mutateDNA(entity.dna);
+          logEvent(`✨ นาย X ตื่นรู้สืบทอดรุ่น Gen ${entity.gen}`);
+        } else {
+          // Visitor ran out of energy -> Auto return to home world
+          returnVisitorHome(entity, 'พลังงานหมดในต่างมิติ');
+        }
+      } else {
+        // Group Y rebirth
+        entity.x = (Math.random() - 0.5) * 120;
+        entity.y = (Math.random() - 0.5) * 120;
+        entity.energy = 100;
+      }
+    }
+  }
+}
+
+function normalizeAngle(a) {
+  while (a > 180) a -= 360;
+  while (a < -180) a += 360;
+  return a;
+}
+
+function mutateDNA(dna) {
+  const idx = Math.floor(Math.random() * dna.length);
+  const flipped = dna[idx] === '1' ? '0' : '1';
+  return dna.substring(0, idx) + flipped + dna.substring(idx + 1);
+}
+
+function seamKey(x1, y1, x2, y2) {
+  const a = `${Math.round(x1)},${Math.round(y1)}`;
+  const b = `${Math.round(x2)},${Math.round(y2)}`;
+  return a < b ? `${a}|${b}` : `${b}|${a}`;
+}
+
+function writeSeam(x1, y1, x2, y2, color) {
+  const k = seamKey(x1, y1, x2, y2);
+  const cur = state.seams.get(k);
+  if (cur) {
+    cur.weight = Math.min(10, cur.weight + 1);
+    cur.color = color;
+    cur.lastTick = performance.now();
+  } else {
+    state.seams.set(k, { x1, y1, x2, y2, weight: 1, color, lastTick: performance.now() });
+  }
+}
+
+// ==========================================
+// 3. INTER-WORLD PORTAL MIGRATION LOGIC
+// ==========================================
+function getActivePeers() {
+  const now = Date.now();
+  const list = [];
+  for (const [id, info] of state.peers.entries()) {
+    if (now - info.lastSeen < 10000 && info.shard === currentShard) {
+      list.push(id);
+    }
+  }
+  return list;
+}
+
+function handlePortalEnter(entity, portal) {
+  // If this is a visitor, 50% chance to return home or jump to another world
+  if (entity.originNode !== NODE_ID) {
+    returnVisitorHome(entity, `เดินเข้าประตู ${portal.id}`);
+    return;
+  }
+
+  const peers = getActivePeers();
+  if (peers.length === 0) {
+    // No neighbor node online -> teleport to the other portal locally
+    const other = state.portals.find(p => p.id !== portal.id) || portal;
+    entity.x = other.x;
+    entity.y = other.y;
+    entity.portalCooldown = 4.0;
+    logEvent(`🌀 วาร์ปภายในโลก (${portal.id} → ${other.id}) เนื่องจากไม่มีโหนดเพื่อนบ้านออนไลน์`);
+    return;
+  }
+
+  const targetNode = peers[Math.floor(Math.random() * peers.length)];
+  migrateEntityTo(entity, targetNode, portal.id);
+}
+
+function triggerPortalJump() {
+  if (state.homeMrX.status !== 'HOME') {
+    logEvent('⚠️ นาย X ของคุณกำลังเดินทางอยู่ต่างมิติ กด Recall เพื่อเรียกกลับก่อน');
+    return;
+  }
+  const peers = getActivePeers();
+  if (peers.length === 0) {
+    logEvent('⚠️ ไม่พบโหนดเพื่อนบ้านใน Shard นี้ (ลองเปิดแท็บใหม่หรือมือถือใน Shard เดียวกัน)');
+    return;
+  }
+  const targetNode = peers[Math.floor(Math.random() * peers.length)];
+  migrateEntityTo(state.homeMrX, targetNode, 'MANUAL-GATE');
+}
+
+function migrateEntityTo(entity, targetNode, portalName) {
+  const payload = {
+    type: 'MIGRATE_ENTITY',
+    fromNode: NODE_ID,
+    targetNode: targetNode,
+    portal: portalName,
+    entity: {
+      soulId: entity.soulId,
+      originNode: entity.originNode,
+      homeColor: entity.homeColor,
+      gen: entity.gen,
+      energy: entity.energy,
+      maxEnergy: entity.maxEnergy,
+      dna: entity.dna,
+      angle: entity.angle
+    }
+  };
+  publishTopic(`xgp/v3.4/${CHANNEL}/${currentShard}/portal`, payload);
+
+  entity.status = 'AWAY';
+  entity.visitingNode = targetNode;
+  entity.portalCooldown = 5.0;
+  updateHudBadges();
+  logEvent(`🚀 ส่ง ${entity.soulId} (Gen ${entity.gen}) ข้ามมิติไปยัง ${targetNode}`);
+}
+
+function returnVisitorHome(visitor, reason) {
+  const payload = {
+    type: 'RETURN_ENTITY',
+    fromNode: NODE_ID,
+    targetNode: visitor.originNode,
+    reason: reason,
+    entity: {
+      soulId: visitor.soulId,
+      gen: visitor.gen,
+      energy: Math.max(50, visitor.energy),
+      dna: visitor.dna
+    }
+  };
+  publishTopic(`xgp/v3.4/${CHANNEL}/${currentShard}/portal`, payload);
+  state.visitors = state.visitors.filter(v => v.soulId !== visitor.soulId);
+  updateHudBadges();
+  logEvent(`↩️ ส่งแขกต่างมิติ ${visitor.soulId} กลับสู่โลกเกิด ${visitor.originNode} (${reason})`);
+}
+
+function recallMyMrX() {
+  if (state.homeMrX.status === 'HOME') {
+    logEvent('ℹ️ นาย X ประจำการอยู่ในโลกนี้อยู่แล้ว');
+    return;
+  }
+  publishTopic(`xgp/v3.4/${CHANNEL}/${currentShard}/portal`, {
+    type: 'RECALL_REQUEST',
+    originNode: NODE_ID,
+    soulId: SOUL_ID
+  });
+  // Force local restoration immediately in case target went offline
+  state.homeMrX.status = 'HOME';
+  state.homeMrX.visitingNode = null;
+  state.homeMrX.x = 0;
+  state.homeMrX.y = 0;
+  state.homeMrX.portalCooldown = 4.0;
+  updateHudBadges();
+  logEvent(`🏠 เรียกตัว ${SOUL_ID} กลับสู่โลกเกิดสำเร็จ`);
+}
+
+function updateHudBadges() {
+  const hb = document.getElementById('homeStatusBadge');
+  const ds = document.getElementById('drawerHomeState');
+  if (state.homeMrX.status === 'HOME') {
+    hb.textContent = `Mr.X: ประจำการ (Gen ${state.homeMrX.gen})`;
+    hb.className = 'badge';
+    ds.textContent = `อยู่ในโลกนี้ (Gen ${state.homeMrX.gen})`;
+  } else {
+    hb.textContent = `Mr.X: เยือน ${state.homeMrX.visitingNode}`;
+    hb.className = 'badge away';
+    ds.textContent = `กำลังเยือน ${state.homeMrX.visitingNode}`;
+  }
+  document.getElementById('visitorCountBadge').textContent = `Visitors: ${state.visitors.length}`;
+  document.getElementById('peerCount').textContent = `${getActivePeers().length} โหนด`;
+}
+
+// ==========================================
+// 4. MQTT NETWORK & XGP v3.4 PROTOCOL
+// ==========================================
+let client = null;
+const BROKER_URL = 'wss://broker.emqx.io:8084/mqtt';
+
+function connectMQTT() {
+  client = mqtt.connect(BROKER_URL, {
+    clientId: 'xgp34_' + NODE_ID + '_' + randomHex(3),
+    clean: true,
+    reconnectPeriod: 3000
+  });
+
+  client.on('connect', () => {
+    document.getElementById('netDot').classList.add('online');
+    subscribeShard(currentShard);
+    logEvent(`🌐 เชื่อมต่อเครือข่าย XGP v3.4 (${currentShard}) สำเร็จ`);
+    sendHeartbeat();
+  });
+
+  client.on('offline', () => {
+    document.getElementById('netDot').classList.remove('online');
+  });
+
+  client.on('message', (topic, message) => {
+    state.bytesRecv += message.length;
+    try {
+      const data = JSON.parse(message.toString());
+      handleIncomingMessage(topic, data);
+    } catch (e) {}
+  });
+}
+
+function subscribeShard(shard) {
+  if (!client || !client.connected) return;
+  const base = `xgp/v3.4/${CHANNEL}/${shard}`;
+  client.subscribe([
+    `${base}/heartbeat`,
+    `${base}/portal`,
+    `${base}/control`,
+    `${base}/media`,
+    `${base}/relay`
+  ]);
+}
+
+function changeShard(newShard) {
+  if (client && client.connected) {
+    const oldBase = `xgp/v3.4/${CHANNEL}/${currentShard}`;
+    client.unsubscribe([`${oldBase}/heartbeat`, `${oldBase}/portal`, `${oldBase}/control`, `${oldBase}/media`, `${oldBase}/relay`]);
+  }
+  currentShard = newShard;
+  document.getElementById('shardBadge').textContent = `Shard: ${currentShard}`;
+  state.peers.clear();
+  subscribeShard(currentShard);
+  sendHeartbeat();
+  logEvent(`🔀 ย้ายห้องย่อยไปยัง ${currentShard}`);
+}
+
+function publishTopic(topic, obj) {
+  if (!client || !client.connected) return;
+  const str = JSON.stringify(obj);
+  state.bytesSent += str.length;
+  client.publish(topic, str);
+}
+
+function handleIncomingMessage(topic, data) {
+  if (data.fromNode === NODE_ID) return;
+
+  // Track peers from heartbeats
+  if (topic.endsWith('/heartbeat') && data.nodeId && data.nodeId !== NODE_ID) {
+    state.peers.set(data.nodeId, { lastSeen: Date.now(), shard: currentShard });
+    updateHudBadges();
+  }
+
+  // Portal Migration Events
+  if (topic.endsWith('/portal')) {
+    if (data.type === 'MIGRATE_ENTITY' && data.targetNode === NODE_ID) {
+      // Accept incoming traveler
+      if (!state.visitors.some(v => v.soulId === data.entity.soulId)) {
+        const spawnPortal = state.portals[0];
+        state.visitors.push({
+          ...data.entity,
+          x: spawnPortal.x + (Math.random() - 0.5) * 20,
+          y: spawnPortal.y + (Math.random() - 0.5) * 20,
+          stepIndex: 0,
+          portalCooldown: 5.0
+        });
+        updateHudBadges();
+        logEvent(`🛸 แขกต่างมิติ ${data.entity.soulId} (จาก ${data.entity.originNode}) วาร์ปเข้าสู่โลก!`);
+      }
+    } else if (data.type === 'RETURN_ENTITY' && data.targetNode === NODE_ID) {
+      if (data.entity.soulId === SOUL_ID) {
+        state.homeMrX.status = 'HOME';
+        state.homeMrX.visitingNode = null;
+        state.homeMrX.gen = data.entity.gen;
+        state.homeMrX.energy = data.entity.energy;
+        state.homeMrX.dna = data.entity.dna;
+        state.homeMrX.x = state.portals[0].x;
+        state.homeMrX.y = state.portals[0].y;
+        state.homeMrX.portalCooldown = 5.0;
+        updateHudBadges();
+        logEvent(`🏠 ${SOUL_ID} เดินทางกลับถึงโลกเกิดแล้ว (${data.reason})`);
+      }
+    } else if (data.type === 'RECALL_REQUEST') {
+      const idx = state.visitors.findIndex(v => v.soulId === data.soulId);
+      if (idx !== -1) {
+        const v = state.visitors[idx];
+        returnVisitorHome(v, 'คำสั่ง Recall จากโลกเกิด');
+      }
+    }
+  }
+
+  // Architect Control Commands
+  if (topic.endsWith('/control')) {
+    if (data.cmd === 'STREAM_ON' && (data.target === NODE_ID || data.target === 'ALL')) {
+      state.streamUntil = Date.now() + (data.duration || 30) * 1000;
+      document.getElementById('streamStatus').textContent = 'LIVE STREAMING';
+      document.getElementById('streamStatus').style.color = 'var(--good)';
+    } else if (data.cmd === 'STREAM_OFF' && data.target === NODE_ID) {
+      state.streamUntil = 0;
+    } else if (data.cmd === 'CLONE_DNA' && data.target === NODE_ID && data.dna) {
+      state.homeMrX.dna = data.dna;
+      if (data.theta) state.theta = data.theta;
+      logEvent(`🧬 ได้รับการโคลนนิ่ง DNA ใหม่จาก Architect`);
+    } else if (data.cmd === 'FORCE_JUMP' && (data.target === NODE_ID || data.target === 'ALL')) {
+      triggerPortalJump();
+    } else if (data.cmd === 'PING_PROBE') {
+      publishTopic(`xgp/v3.4/${CHANNEL}/${currentShard}/heartbeat`, {
+        type: 'PONG_REPLY',
+        nodeId: NODE_ID,
+        probeId: data.probeId,
+        ts: data.ts
+      });
+    }
+  }
+
+  // Media & Ad Broadcast
+  if (topic.endsWith('/media') && data.url) {
+    showMediaOverlay(data);
+    state.homeMrX.energy = Math.min(state.homeMrX.maxEnergy, state.homeMrX.energy + 60);
+    logEvent(`📺 รับสัญญาณสื่อจาก Architect (+60 พลังงาน)`);
+  }
+
+  // Swarm File Relay
+  if (topic.endsWith('/relay') && data.fileName) {
+    document.getElementById('vaultBox').innerHTML = `Safe Vault: ได้รับไฟล์ <strong>${data.fileName}</strong> (${data.sizeKB || '?'} KB)`;
+    logEvent(`📦 Safe Vault รับแพ็กเกจไฟล์: ${data.fileName}`);
+  }
+}
+
+function showMediaOverlay(data) {
+  const overlay = document.getElementById('mediaOverlay');
+  const content = document.getElementById('mediaContent');
+  overlay.style.display = 'block';
+  if (data.mediaType === 'video') {
+    content.innerHTML = `<video src="${data.url}" autoplay controls muted></video>`;
+  } else if (data.mediaType === 'audio') {
+    content.innerHTML = `<audio src="${data.url}" autoplay controls style="width:100%"></audio>`;
+  } else {
+    content.innerHTML = `<img src="${data.url}" alt="Broadcast Media">`;
+  }
+}
+
+// Heartbeat & On-Demand Stream Loop
+setInterval(sendHeartbeat, 3000);
+function sendHeartbeat() {
+  const ramMB = performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : 32;
+  const payload = {
+    nodeId: NODE_ID,
+    soulId: SOUL_ID,
+    homeColor: HOME_COLOR,
+    shard: currentShard,
+    mrXStatus: state.homeMrX.status,
+    visitingNode: state.homeMrX.visitingNode,
+    gen: state.homeMrX.gen,
+    energy: Math.round(state.homeMrX.energy),
+    visitorsCount: state.visitors.length,
+    visitorsList: state.visitors.map(v => ({ soulId: v.soulId, originNode: v.originNode, gen: v.gen })),
+    fps: state.fps,
+    ram: ramMB,
+    dna: state.homeMrX.dna,
+    theta: state.theta
+  };
+  publishTopic(`xgp/v3.4/${CHANNEL}/${currentShard}/heartbeat`, payload);
+
+  const netKB = ((state.bytesSent + state.bytesRecv) / 1024 / 3).toFixed(1);
+  state.bytesSent = 0;
+  state.bytesRecv = 0;
+  document.getElementById('telemetryText').textContent = `RAM: ${ramMB} MB | Net: ${netKB} KB/s`;
+  updateHudBadges();
+}
+
+setInterval(() => {
+  if (Date.now() < state.streamUntil) {
+    const snap = canvas.toDataURL('image/jpeg', 0.45);
+    publishTopic(`xgp/v3.4/${CHANNEL}/${currentShard}/stream`, {
+      nodeId: NODE_ID,
+      soulId: SOUL_ID,
+      snapshot: snap,
+      gen: state.homeMrX.gen,
+      energy: Math.round(state.homeMrX.energy)
+    });
+  } else {
+    document.getElementById('streamStatus').textContent = 'Standby (ประหยัดแบนด์วิดท์)';
+    document.getElementById('streamStatus').style.color = 'var(--muted)';
+  }
+}, 1500);
+
+// ==========================================
+// 5. RENDERING & INTERACTION LOOP
+// ==========================================
+function render() {
+  ctx.fillStyle = '#07090f';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.save();
+  // Camera transform
+  if (state.lens === 'local' && state.homeMrX.status === 'HOME') {
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(1.6, 1.6);
+    ctx.translate(-state.homeMrX.x, -state.homeMrX.y);
+  } else {
+    ctx.translate(W / 2 + state.camera.x, H / 2 + state.camera.y);
+    ctx.scale(state.camera.zoom, state.camera.zoom);
+  }
+
+  // Draw Dimensional Portals
+  const pulse = Math.sin(performance.now() / 300) * 4;
+  for (const p of state.portals) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius + pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.8)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.radius * 0.55, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.25)';
+    ctx.fill();
+
+    ctx.fillStyle = '#d8b4fe';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`🌀 ${p.id}`, p.x, p.y - p.radius - 8);
+    ctx.restore();
+  }
+
+  // Draw Energy Zones
+  for (const ez of state.energyZones) {
+    ctx.beginPath();
+    ctx.arc(ez.x, ez.y, ez.radius, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(16, 185, 129, 0.15)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(16, 185, 129, 0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // Draw Waypoint
+  if (state.waypoint) {
+    ctx.beginPath();
+    ctx.arc(state.waypoint.x, state.waypoint.y, 8, 0, Math.PI * 2);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  // Draw Stigmergy Seams
+  const now = performance.now();
+  const decayRate = state.decayMode === 'permanent' ? 0 : (state.decayMode === 'fulldecay' ? 0.00018 : 0.00004);
+  for (const [k, s] of state.seams.entries()) {
+    const dt = now - s.lastTick;
+    s.weight -= dt * decayRate;
+    s.lastTick = now;
+    if (s.weight <= 0.05) {
+      state.seams.delete(k);
+      continue;
+    }
+    ctx.beginPath();
+    ctx.moveTo(s.x1, s.y1);
+    ctx.lineTo(s.x2, s.y2);
+    ctx.strokeStyle = s.color;
+    ctx.globalAlpha = Math.min(0.9, 0.15 + s.weight * 0.08);
+    ctx.lineWidth = 1 + s.weight * 0.35;
+    ctx.stroke();
+
+    if (state.lens === 'code') {
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '8px monospace';
+      ctx.fillText(s.weight > 4 ? '1' : '0', (s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  // Draw Group Y
+  for (const y of state.groupY) {
+    ctx.beginPath();
+    ctx.arc(y.x, y.y, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fill();
+  }
+
+  // Draw Home Mr.X (if HOME)
+  if (state.homeMrX.status === 'HOME') {
+    drawMrXAgent(state.homeMrX, true);
+  }
+
+  // Draw Visiting Mr.X entities
+  for (const v of state.visitors) {
+    drawMrXAgent(v, false);
+  }
+
+  ctx.restore();
+}
+
+function drawMrXAgent(agent, isNative) {
+  ctx.save();
+  ctx.translate(agent.x, agent.y);
+
+  // Origin Aura Ring
+  ctx.beginPath();
+  ctx.arc(0, 0, 12, 0, Math.PI * 2);
+  ctx.strokeStyle = agent.homeColor;
+  ctx.lineWidth = isNative ? 2 : 3;
+  if (!isNative) ctx.setLineDash([4, 2]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Core Body
+  ctx.beginPath();
+  ctx.arc(0, 0, 6, 0, Math.PI * 2);
+  ctx.fillStyle = isNative ? '#ffffff' : agent.homeColor;
+  ctx.fill();
+
+  // Direction Pointer
+  const rad = (agent.angle * Math.PI) / 180;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(Math.cos(rad) * 14, Math.sin(rad) * 14);
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Identity Tag
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = agent.homeColor;
+  const label = isNative
+    ? `${agent.soulId} [Home | Gen ${agent.gen}]`
+    : `🛸 ${agent.soulId} [จาก ${agent.originNode} | Gen ${agent.gen}]`;
+  ctx.fillText(label, 0, -17);
+  ctx.restore();
+}
+
+// ==========================================
+// 6. MAIN TICK & UI CONTROLS
+// ==========================================
+let lastFrame = performance.now();
+let frameCount = 0;
+let fpsTimer = lastFrame;
+
+function loop(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+
+  // Step Home Mr.X if present
+  if (state.homeMrX.status === 'HOME') {
+    DecisionKernel.stepEntity(state.homeMrX, true, dt);
+  }
+  // Step Visitors
+  for (const v of [...state.visitors]) {
+    DecisionKernel.stepEntity(v, true, dt);
+  }
+  // Step Group Y
+  for (const y of state.groupY) {
+    DecisionKernel.stepEntity(y, false, dt);
+  }
+
+  render();
+
+  frameCount++;
+  if (now - fpsTimer >= 1000) {
+    state.fps = frameCount;
+    frameCount = 0;
+    fpsTimer = now;
+    const ePct = Math.round((state.homeMrX.energy / state.homeMrX.maxEnergy) * 100);
+    document.getElementById('perfBadge').textContent = `FPS: ${state.fps} | E: ${ePct}%`;
+  }
+  requestAnimationFrame(loop);
+}
+
+// Canvas Click Interaction
+canvas.addEventListener('click', (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const wx = (e.clientX - rect.left - W / 2 - state.camera.x) / state.camera.zoom;
+  const wy = (e.clientY - rect.top - H / 2 - state.camera.y) / state.camera.zoom;
+  const tool = document.getElementById('clickTool').value;
+
+  if (tool === 'waypoint') {
+    state.waypoint = { x: wx, y: wy };
+    logEvent(`📍 ปักหมุด Waypoint (${Math.round(wx)}, ${Math.round(wy)})`);
+  } else if (tool === 'energy') {
+    state.energyZones.push({ x: wx, y: wy, radius: 45 });
+    if (state.energyZones.length > 5) state.energyZones.shift();
+    logEvent(`⚡ วาง Energy Zone (+พลังงาน)`);
+  } else if (tool === 'portal') {
+    state.portals[0].x = wx;
+    state.portals[0].y = wy;
+    logEvent(`🌀 ย้ายประตูมิติ P-ALPHA ไปที่ (${Math.round(wx)}, ${Math.round(wy)})`);
+  }
+});
+
+// Pan & Zoom
+let isDragging = false, dragStart = { x: 0, y: 0 };
+canvas.addEventListener('mousedown', (e) => { if (e.button === 2 || e.shiftKey) { isDragging = true; dragStart = { x: e.clientX - state.camera.x, y: e.clientY - state.camera.y }; } });
+window.addEventListener('mousemove', (e) => { if (isDragging) { state.camera.x = e.clientX - dragStart.x; state.camera.y = e.clientY - dragStart.y; } });
+window.addEventListener('mouseup', () => isDragging = false);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  state.camera.zoom = Math.max(0.3, Math.min(3.5, state.camera.zoom * (e.deltaY < 0 ? 1.1 : 0.9)));
+}, { passive: false });
+
+function manualStep(cmd) {
+  if (state.homeMrX.status !== 'HOME') return;
+  if (cmd === 'F') {
+    const rad = (state.homeMrX.angle * Math.PI) / 180;
+    const nx = state.homeMrX.x + Math.cos(rad) * 14;
+    const ny = state.homeMrX.y + Math.sin(rad) * 14;
+    writeSeam(state.homeMrX.x, state.homeMrX.y, nx, ny, HOME_COLOR);
+    state.homeMrX.x = nx;
+    state.homeMrX.y = ny;
+  } else {
+    state.homeMrX.angle = normalizeAngle(state.homeMrX.angle + state.theta);
+  }
+}
+
+function setLens(mode, btn) {
+  state.lens = mode;
+  document.querySelectorAll('.lens-btn').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+}
+
+function toggleDrawer() {
+  document.getElementById('controlDrawer').classList.toggle('hidden');
+}
+
+// Add bottom lens bar dynamically
+const lensBar = document.createElement('div');
+lensBar.className = 'lens-bar';
+lensBar.innerHTML = `
+  <button class="lens-btn active" onclick="setLens('global', this)">🌐 Global View</button>
+  <button class="lens-btn" onclick="setLens('local', this)">🎯 Local Lock</button>
+  <button class="lens-btn" onclick="setLens('code', this)">💻 Code Vision (0/1)</button>
+  <button class="lens-btn warp" onclick="triggerPortalJump()">🌀 วาร์ปข้ามโลก</button>
+`;
+document.body.appendChild(lensBar);
+
+connectMQTT();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
